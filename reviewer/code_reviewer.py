@@ -28,14 +28,14 @@ class ReportFormatter:
     def format(self, source_name, findings):
         lines = [f"AI Code Review: {source_name}", "=" * SEPARATOR_WIDTH]
         lines += [self._format_finding(finding) for finding in findings]
-        lines += ["-" * SEPARATOR_WIDTH, self._summary(findings)]
+        lines += ["-" * SEPARATOR_WIDTH, self._summarize(findings)]
         return "\n".join(lines)
 
     def _format_finding(self, finding):
         return (f"[{finding.severity.name:<6}] {finding.category:<9} "
                 f"line {finding.line:>3}: {finding.message}")
 
-    def _summary(self, findings):
+    def _summarize(self, findings):
         if not findings:
             return "No issues found ✅"
         counts = [f"{self._count(findings, severity)} {severity.name.lower()}"
