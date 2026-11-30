@@ -60,7 +60,7 @@ Developers often accept this code without a careful review.
 | 7. Error Handling | Custom exceptions (`SourceFileNotFoundError`, `NotAPythonFileError`, `InvalidPythonSourceError`) instead of error codes; detectors return an empty list, never `None`; `main.py` turns errors into a clear message |
 | 8. Boundaries | `SourceFile` is the only class that touches the file system and `ast.parse`. Learning tests (`tests/test_ast_learning.py`) document how `ast` behaves |
 | 9. Unit Tests | 39 tests with `unittest`, one concept per test, readable names, fast (≈0.01 s), independent (F.I.R.S.T.). Every rule is tested with unsafe **and** safe code |
-| 10. Classes | Small classes with one responsibility (SRP). Each security rule is its own class; rules that only check a function name share the `ForbiddenCallRule` parent (no repeated code). Adding a rule changes no existing class (Open/Closed). `CodeReviewer` depends on the `Detector` abstraction, so tests can pass a fake detector |
+| 10. Classes | Small classes with one responsibility (SRP); related small classes share one module, so the project stays easy to navigate. Each security rule is its own class; rules that only check a function name share the `ForbiddenCallRule` parent (no repeated code). Adding a rule changes no existing class (Open/Closed). `CodeReviewer` depends on the `Detector` abstraction, so tests can pass a fake detector |
 
 ## 7. How to run
 ```bash
@@ -86,22 +86,20 @@ Exit codes: `0` no issues, `1` issues found, `2` file could not be read
 ## Project structure
 ```
 ai_code_reviewer/
-├── main.py                        ← command line entry point
+├── main.py              ← command line entry point (builds the reviewer)
 ├── reviewer/
-│   ├── source_file.py             ← boundary: file system + ast
-│   ├── finding.py                 ← Finding + Severity (data structures)
-│   ├── exceptions.py              ← custom errors
-│   ├── code_reviewer.py           ← runs detectors, sorts findings
-│   ├── report_formatter.py        ← builds the text report
-│   └── detectors/
-│       ├── detector.py            ← abstract base class
-│       ├── security_detector.py   ← runs all security rules
-│       ├── security_rules.py      ← one class per vulnerability
-│       └── duplicate_detector.py  ← copy-paste detection
+│   ├── models.py        ← Finding + Severity (data structures) + custom errors
+│   ├── source_file.py   ← boundary: file system + ast
+│   ├── code_reviewer.py ← Detector abstraction, CodeReviewer, ReportFormatter
+│   ├── security.py      ← SecurityDetector + one class per vulnerability
+│   └── duplicates.py    ← copy-paste detection
 ├── examples/
 │   ├── ai_generated_login.py
 │   └── safe_login.py
-└── tests/                         ← 39 unit tests
+└── tests/
+    ├── test_detectors.py    ← every security rule + duplicate detection
+    ├── test_reviewer.py     ← source files, reviewer, report
+    └── test_ast_learning.py ← learning tests for the ast boundary
 ```
 
 ## Sources

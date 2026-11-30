@@ -7,9 +7,8 @@ so a change in those libraries only touches this class.
 import ast
 from pathlib import Path
 
-from reviewer.exceptions import (InvalidPythonSourceError,
-                                 NotAPythonFileError,
-                                 SourceFileNotFoundError)
+from reviewer.models import (InvalidPythonSourceError, NotAPythonFileError,
+                             SourceFileNotFoundError)
 
 PYTHON_EXTENSION = ".py"
 

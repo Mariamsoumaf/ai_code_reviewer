@@ -1,4 +1,21 @@
-"""Errors the reviewer reports to the user instead of crashing."""
+"""Shared data structures and errors used by the whole reviewer."""
+
+from dataclasses import dataclass
+from enum import Enum
+
+
+class Severity(Enum):
+    HIGH = 1
+    MEDIUM = 2
+    LOW = 3
+
+
+@dataclass(frozen=True)
+class Finding:
+    category: str
+    severity: Severity
+    line: int
+    message: str
 
 
 class ReviewError(Exception):

@@ -1,4 +1,5 @@
-"""Security rules. Each rule is a small class with one responsibility.
+"""Security detector and its rules. Each rule is a small class with one
+responsibility.
 
 To support a new kind of vulnerability, add a new SecurityRule subclass;
 no existing class has to change (Open/Closed Principle).
@@ -8,12 +9,25 @@ import ast
 import re
 from abc import ABC, abstractmethod
 
-from reviewer.finding import Finding, Severity
+from reviewer.code_reviewer import Detector
+from reviewer.models import Finding, Severity
 
 CATEGORY = "SECURITY"
 SECRET_NAME_PATTERN = re.compile(
     r"(password|passwd|pwd|secret|api_?key|token)", re.IGNORECASE)
 SQL_KEYWORDS = ("SELECT", "INSERT", "UPDATE", "DELETE", "DROP")
+
+
+class SecurityDetector(Detector):
+    def __init__(self, rules=None):
+        self._rules = rules if rules is not None else all_security_rules()
+
+    def find_issues(self, source_file):
+        findings = []
+        for node in source_file.nodes():
+            for rule in self._rules:
+                findings.extend(rule.inspect(node))
+        return remove_repeats(findings)
 
 
 class SecurityRule(ABC):
@@ -159,3 +173,7 @@ def starts_with_sql(node):
     if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
         return False
     return node.value.strip().upper().startswith(SQL_KEYWORDS)
+
+
+def remove_repeats(findings):
+    return list(dict.fromkeys(findings))

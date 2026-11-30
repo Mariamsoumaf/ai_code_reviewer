@@ -1,17 +1,23 @@
-"""Each rule is tested with unsafe code (must be found) and safe code
-(must be ignored)."""
+"""Tests for the security rules and the duplicate detector.
 
+Each security rule is tested with unsafe code (must be found) and safe code
+(must be ignored).
+"""
+
+import textwrap
 import unittest
 
-from reviewer.detectors.security_detector import SecurityDetector
-from reviewer.detectors.security_rules import (CodeExecutionRule,
-                                               HardcodedSecretRule,
-                                               ShellInjectionRule,
-                                               SqlInjectionRule,
-                                               UnsafeDeserializationRule,
-                                               WeakHashRule)
-from reviewer.finding import Severity
-from tests.helpers import source_from
+from reviewer.duplicates import DuplicateDetector
+from reviewer.models import Severity
+from reviewer.security import (CodeExecutionRule, HardcodedSecretRule,
+                               SecurityDetector, ShellInjectionRule,
+                               SqlInjectionRule, UnsafeDeserializationRule,
+                               WeakHashRule)
+from reviewer.source_file import SourceFile
+
+
+def source_from(code):
+    return SourceFile(textwrap.dedent(code))
 
 
 def lines_found_by(rule, code):
@@ -114,6 +120,43 @@ class SecurityDetectorTest(unittest.TestCase):
     def test_reports_one_finding_for_a_long_concatenation(self):
         code = 'query = "SELECT * FROM t WHERE a = " + first + " AND " + last'
         self.assertEqual(lines_found_by(SqlInjectionRule(), code), [1])
+
+
+FIVE_LINE_BLOCK = ("total = 0\n"
+                   "count = 0\n"
+                   "for price in prices:\n"
+                   "    total += price\n"
+                   "    count += 1\n")
+
+
+class DuplicateDetectorTest(unittest.TestCase):
+    def setUp(self):
+        self.detector = DuplicateDetector()
+
+    def test_finds_block_copied_twice(self):
+        code = FIVE_LINE_BLOCK + "print(total)\n" + FIVE_LINE_BLOCK
+        findings = self.detector.find_issues(source_from(code))
+        self.assertEqual(len(findings), 1)
+
+    def test_reports_line_where_copy_starts(self):
+        code = FIVE_LINE_BLOCK + "print(total)\n" + FIVE_LINE_BLOCK
+        finding = self.detector.find_issues(source_from(code))[0]
+        self.assertEqual(finding.line, 7)
+
+    def test_ignores_blocks_shorter_than_minimum(self):
+        short_block = "first = 1\nsecond = 2\nthird = 3\nfourth = 4\n"
+        code = short_block + "print(first)\n" + short_block
+        self.assertEqual(self.detector.find_issues(source_from(code)), [])
+
+    def test_ignores_blank_lines_and_comments_inside_copy(self):
+        changed_copy = FIVE_LINE_BLOCK.replace(
+            "count = 0\n", "count = 0\n\n# start the loop\n")
+        code = FIVE_LINE_BLOCK + "print(total)\n" + changed_copy
+        self.assertEqual(len(self.detector.find_issues(source_from(code))), 1)
+
+    def test_code_without_copies_has_no_findings(self):
+        self.assertEqual(
+            self.detector.find_issues(source_from(FIVE_LINE_BLOCK)), [])
 
 
 if __name__ == "__main__":

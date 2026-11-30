@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass
 
-from reviewer.detectors.detector import Detector
-from reviewer.finding import Finding, Severity
+from reviewer.code_reviewer import Detector
+from reviewer.models import Finding, Severity
 
 MIN_DUPLICATE_LINES = 5
 COMMENT_PREFIX = "#"
