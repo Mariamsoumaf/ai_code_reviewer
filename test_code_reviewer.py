@@ -1,19 +1,28 @@
-"""Tests for the security rules and the duplicate detector.
+"""Unit tests for the AI Code Reviewer (Clean Code, Chapter 9).
 
 Each security rule is tested with unsafe code (must be found) and safe code
-(must be ignored).
+(must be ignored). The learning tests at the end check how Python's ast
+module behaves (Chapter 8: Boundaries).
+
+Run:  python -m unittest -v
 """
 
+import ast
+import tempfile
 import textwrap
 import unittest
+from pathlib import Path
 
-from reviewer.duplicates import DuplicateDetector
-from reviewer.models import Severity
-from reviewer.security import (CodeExecutionRule, HardcodedSecretRule,
-                               SecurityDetector, ShellInjectionRule,
-                               SqlInjectionRule, UnsafeDeserializationRule,
-                               WeakHashRule)
-from reviewer.source_file import SourceFile
+from code_reviewer import (CodeExecutionRule, CodeReviewer, Detector,
+                           DuplicateDetector, Finding, HardcodedSecretRule,
+                           InvalidPythonSourceError, NotAPythonFileError,
+                           ReportFormatter, SecurityDetector, Severity,
+                           ShellInjectionRule, SourceFile,
+                           SourceFileNotFoundError, SqlInjectionRule,
+                           UnsafeDeserializationRule, WeakHashRule,
+                           create_default_reviewer)
+
+HERE = Path(__file__).parent
 
 
 def source_from(code):
@@ -157,6 +166,98 @@ class DuplicateDetectorTest(unittest.TestCase):
     def test_code_without_copies_has_no_findings(self):
         self.assertEqual(
             self.detector.find_issues(source_from(FIVE_LINE_BLOCK)), [])
+
+
+class FixedFindingsDetector(Detector):
+    """A fake detector, so the reviewer can be tested on its own."""
+
+    def __init__(self, findings):
+        self._findings = findings
+
+    def find_issues(self, source_file):
+        return self._findings
+
+
+class CodeReviewerTest(unittest.TestCase):
+    def test_puts_most_serious_findings_first(self):
+        low = Finding("DUPLICATE", Severity.LOW, 1, "copy")
+        high = Finding("SECURITY", Severity.HIGH, 9, "eval")
+        reviewer = CodeReviewer([FixedFindingsDetector([low]),
+                                 FixedFindingsDetector([high])])
+        findings = reviewer.review(source_from("answer = 42"))
+        self.assertEqual(findings, [high, low])
+
+    def test_unsafe_example_has_expected_number_of_findings(self):
+        source_file = SourceFile.from_path(HERE / "ai_generated_login.py")
+        findings = create_default_reviewer().review(source_file)
+        self.assertEqual(len(findings), 10)
+
+    def test_reviewer_finds_no_issues_in_its_own_code(self):
+        source_file = SourceFile.from_path(HERE / "code_reviewer.py")
+        self.assertEqual(create_default_reviewer().review(source_file), [])
+
+
+class ReportFormatterTest(unittest.TestCase):
+    def test_summary_counts_each_severity(self):
+        findings = [Finding("SECURITY", Severity.HIGH, 1, "eval"),
+                    Finding("SECURITY", Severity.HIGH, 2, "exec"),
+                    Finding("DUPLICATE", Severity.LOW, 5, "copy")]
+        report = ReportFormatter().format("demo.py", findings)
+        self.assertIn("Summary: 2 high, 0 medium, 1 low (3 total)", report)
+
+    def test_clean_report_says_no_issues(self):
+        report = ReportFormatter().format("demo.py", [])
+        self.assertIn("No issues found", report)
+
+
+class SourceFileTest(unittest.TestCase):
+    def test_keeps_lines_of_valid_code(self):
+        source_file = SourceFile("total = 1\nprint(total)\n")
+        self.assertEqual(source_file.lines(), ["total = 1", "print(total)"])
+
+    def test_invalid_code_raises_error_with_line_number(self):
+        with self.assertRaises(InvalidPythonSourceError) as context:
+            SourceFile("total = 1\nprint(total\n")
+        self.assertEqual(context.exception.line_number, 2)
+
+    def test_missing_file_raises_not_found(self):
+        with self.assertRaises(SourceFileNotFoundError):
+            SourceFile.from_path("this_file_does_not_exist.py")
+
+    def test_non_python_file_is_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            text_file = Path(folder) / "notes.txt"
+            text_file.write_text("hello", encoding="utf-8")
+            with self.assertRaises(NotAPythonFileError):
+                SourceFile.from_path(text_file)
+
+    def test_reads_python_file_from_disk(self):
+        with tempfile.TemporaryDirectory() as folder:
+            python_file = Path(folder) / "sample.py"
+            python_file.write_text("answer = 42\n", encoding="utf-8")
+            source_file = SourceFile.from_path(python_file)
+        self.assertEqual(source_file.lines(), ["answer = 42"])
+
+
+class AstLearningTest(unittest.TestCase):
+    def test_parse_keeps_line_numbers(self):
+        tree = ast.parse("first = 1\nsecond = 2\n")
+        second_assignment = tree.body[1]
+        self.assertEqual(second_assignment.lineno, 2)
+
+    def test_keyword_arguments_have_line_numbers(self):
+        call = ast.parse("run('ls', shell=True)").body[0].value
+        keyword = call.keywords[0]
+        self.assertEqual((keyword.arg, keyword.lineno), ("shell", 1))
+
+    def test_f_string_becomes_joined_str(self):
+        expression = ast.parse("f'SELECT {name}'").body[0].value
+        self.assertIsInstance(expression, ast.JoinedStr)
+
+    def test_invalid_code_raises_syntax_error_with_line(self):
+        with self.assertRaises(SyntaxError) as context:
+            ast.parse("good = 1\nbad = (\n")
+        self.assertIsNotNone(context.exception.lineno)
 
 
 if __name__ == "__main__":
